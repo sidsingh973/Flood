@@ -1,0 +1,225 @@
+clc;
+clear all
+close all;
+
+
+
+
+%% Read gauge list
+file_gauge_CA = 'basins_CA.csv';
+opts=detectImportOptions(file_gauge_CA);
+opts.VariableNamesLine = 1;
+opts.Delimiter =',';
+gauges_info= readtable(file_gauge_CA,opts, 'ReadVariableNames', true);
+gauges_info.Name = strrep(gauges_info.Name, ',', '');
+gauges_info.SID = double(gauges_info.ID);
+gauges_info = unique(gauges_info,'rows');
+
+%% Obs data read
+for l =50%:length(gauges_info.SID)
+    dis_dir_obs = 'USGS_streamfloW_1951/';
+    file_obs = char(strcat(dis_dir_obs,num2str(gauges_info.SID(l),'%08d'),'_streamflow_qc.txt'));
+    Obs_Q= readtable(file_obs);
+    y= Obs_Q.Var2;
+    m = Obs_Q.Var3;
+    d = Obs_Q.Var4;
+    date_record = [y, m, d]; % [year, month, day]
+
+    Daily_Obs = Obs_Q.Var5; %ft3/s
+    Daily_Obs = Daily_Obs * (12*2.54/1000)^3; %m3/s
+
+
+    [dates, ~, dateidx] = unique(date_record(:, 1), 'rows');
+    maxima_obs = accumarray(dateidx, Daily_Obs, [], @nanmax);
+    mask_obs = ~isnan(maxima_obs);
+    maxima_obs = maxima_obs(mask_obs);
+    maxima=maxima_obs;
+
+    returnpV = 2:length(maxima); % number of return period years
+    returnTp = 1-1./(returnpV);  % F = (1 - 1/T), 1/T= exceedence probability
+
+    %% Obs
+
+    figure
+    returnTp = 1-1./(returnpV);
+    P = (1:length(returnpV))/(length(returnpV)+1);
+    Return = 1./(1-P);
+    sorted = sort(maxima(returnpV), 'ascend');
+    hold on
+    scatter([Return],sorted, 'lineWidth',1.5);
+    x = quantile(maxima, returnTp);
+
+    m_obs = mean(x);
+    s_obs = std(x);
+    %% GEV
+    p=gevfit(maxima);
+    shape= p(1);
+    scale = p(2);
+    location = p(3);
+
+    Gev = gevinv(returnTp,shape,scale,location);
+    % plot([min(Gev) max(Gev)],[min(Gev) max(Gev)],'r-.', 'LineWidth', 2);
+    hold on
+    % plot(Gev,x,'b', 'LineWidth', 2);
+
+    m_sim = mean(Gev);
+    s_sim = std(Gev);
+
+    R = corrcoef(x,Gev);
+    corr = R(2);
+
+    SS_Gev = corr^2 - (corr - (s_sim/s_obs))^2 - ((m_sim-m_obs)/s_obs)^2;
+
+    hold on
+    semilogx([returnpV],Gev, 'lineWidth',1.5);
+
+    %% GPD
+    p=gpfit(maxima);
+
+    shape= p(1);
+    scale = p(2);
+    gpd = gpinv(returnTp,shape,scale);
+    hold on
+    % plot(gpd,x, 'LineWidth', 2);
+
+
+    m_sim = mean(gpd);
+    s_sim = std(gpd);
+
+    R = corrcoef(x,gpd);
+    corr = R(2);
+
+    SS_GPD = corr^2 - (corr - (s_sim/s_obs))^2 - ((m_sim-m_obs)/s_obs)^2;
+    semilogx([returnpV],gpd, 'lineWidth',1.5);
+    hold on
+    %% LP3
+    [alpha, beta, xi, Gamma] = pearson3_fit(maxima) ;
+    lp3 = pearson3_inv(returnTp,alpha,beta,xi, Gamma);
+    hold on
+    % plot(lp3,x,'g', 'LineWidth', 2);
+
+    m_sim = mean(lp3);
+    s_sim = std(lp3);
+
+    R = corrcoef(x,lp3);
+    corr = R(2);
+
+    SS_LP3 = corr^2 - (corr - (s_sim/s_obs))^2 - ((m_sim-m_obs)/s_obs)^2;
+    semilogx([returnpV],lp3, 'lineWidth',1.5);
+
+    % figure
+    % %% MEV
+    % hold on
+    % semilogx([returnpV],q_MEV_gam, 'lineWidth',2);
+    % % legend('obs', 'SMEV')
+    %
+    %
+    %
+    %
+    %
+    % m_sim = mean(q_MEV_gam);
+    % s_sim = std(q_MEV_gam);
+    %
+    % R = corrcoef(x,q_MEV_gam);
+    % corr = R(2);
+    %
+    % SS_MEV = corr^2 - (corr - (s_sim/s_obs))^2 - ((m_sim-m_obs)/s_obs)^2;
+    % %% sim
+    % hold on
+    % Daily_Q = CREST;
+    % data = table(Year, Month, Day,Daily_Q);
+    % count = 1;
+    % for i = 1:height(data)
+    %     if data.Month(i) ==10 && data.Day(i)==1
+    %         count = count + 1;
+    %         data.WY(i) = count;
+    %     else
+    %         data.WY(i) = count;
+    %     end
+    % end
+    % Area = 176000;
+    % % data_portion = [0.70, 1];
+    % data_portion = [0.65, 0.95];
+    % [shape, scale, necc, peaks, nonzeropeaks, peaks_time, maxima, q_MEV_gam, data] = MEV_floods_LH(data, Area, data_portion, returnpV);
+    %
+    % %% CSIRO
+    % hold on
+    % Daily_Q = CSIRO_sim;
+    % data = table(Year, Month, Day,Daily_Q);
+    % count = 1;
+    % for i = 1:height(data)
+    %     if data.Month(i) ==10 && data.Day(i)==1
+    %         count = count + 1;
+    %         data.WY(i) = count;
+    %     else
+    %         data.WY(i) = count;
+    %     end
+    % end
+    % Area = 176000;
+    % % data_portion = [0.70, 1];
+    % data_portion = [0.53, 0.95];
+    % [shape, scale, necc, peaks, nonzeropeaks, peaks_time, maxima, q_MEV_gam_CSIRO, data] = MEV_floods_LH(data, Area, data_portion, returnpV);
+    %
+    %
+    %
+    % % figure
+    % %% Obs
+    % returnTp = 1-1./returnpV;
+    % P = (1:length(returnpV))/(length(returnpV)+1);
+    % Return = 1./(1-P);
+    % sorted = sort(maxima(returnpV), 'ascend');
+    % % hold on
+    % % scatter([Return],sorted, 'lineWidth',1.5);
+    % hold on
+    % semilogx([returnpV],q_MEV_gam, 'lineWidth',2);
+    % % legend('obs', 'SMEV', 'SMEV_sim')
+    %
+    % % x = quantile(maxima, returnTp);
+    % % m_obs = mean(x);
+    % % s_obs = std(x);
+    %
+    %
+    % m_sim = mean(q_MEV_gam);
+    % s_sim = std(q_MEV_gam);
+    %
+    % R = corrcoef(x,q_MEV_gam);
+    % corr = R(2);
+    %
+    % SS_MEV_sim = corr^2 - (corr - (s_sim/s_obs))^2 - ((m_sim-m_obs)/s_obs)^2;
+    %
+    % % CSIRO
+    % % hold on
+    % % semilogx([returnpV],q_MEV_gam_CSIRO, 'lineWidth',2);
+    % % legend('obs', 'SMEV', 'SMEV_sim')
+    %
+    % % x = quantile(maxima, returnTp);
+    % % m_obs = mean(x);
+    % % s_obs = std(x);
+    %
+    %
+    % m_sim = mean(q_MEV_gam_CSIRO);
+    % s_sim = std(q_MEV_gam_CSIRO);
+    %
+    % R = corrcoef(x,q_MEV_gam_CSIRO);
+    % corr = R(2);
+    %
+    % SS_MEV_sim_CSIRO = corr^2 - (corr - (s_sim/s_obs))^2 - ((m_sim-m_obs)/s_obs)^2;
+
+    ax = gca;
+    ax.YAxis.Exponent = 0;
+    ax.XAxis.Exponent = 0;
+    % legend('Obs', strcat('GEV =  ', num2str(SS_Gev, '%.2f')), strcat('GPD = ', num2str(SS_GPD, '%.2f')),strcat('LP3 = ', num2str(SS_LP3, '%.2f')), strcat('SMEV = ', num2str(SS_MEV,'%.2f')), strcat('SMEV = ', num2str(SS_MEV_sim,'%.2f'), '(sim)'))
+    % legend('Obs', strcat('GEV =  ', num2str(0.65, '%.2f')), strcat('GP = ', num2str(SS_GPD, '%.2f')),strcat('LP3 = ', num2str(0.68, '%.2f')), strcat('SMEV = ', num2str(0.67,'%.2f')), strcat('SMEV = ', num2str(0.71,'%.2f'), '(sim-MIROC)'), strcat('SMEV = ', num2str(0.68,'%.2f'), '(sim-CSIRO)'))
+    %                 legend('Annual Max (Obs)', strcat('GEV =  ', num2str(SS_Gev, '%.2f')), strcat('GP = ', num2str(SS_GPD, '%.2f')),strcat('LP3 = ', num2str(SS_LP3, '%.2f')), strcat('SMEV = ', num2str(0.67,'%.2f')), strcat('SMEV = ', num2str(0.71,'%.2f'), '(sim-MIROC5)'))
+    legend('Annual Max (Obs)', strcat('GEV (', num2str(SS_Gev, '%.2f'), ')'), strcat('GP (', num2str(0.80, '%0.2f'), ')'),strcat('LP3 (', num2str(SS_LP3, '%.2f'), ')'), strcat('SMEV = ', num2str(0.67,'%.2f')), strcat('SMEV = ', num2str(0.71,'%.2f'), '(sim-MIROC5)'))
+    % title('Threshold = 1000 ms^{-1}')
+    grid on
+    xlabel('Return Period (Years)')
+    ylabel('Discharge (m^3/s)')
+    %                 title('Fitted Distribution at Klamath River in CA')
+    set(gca,'FontSize', 16,'fontweight','bold');
+    box on
+end
+
+
+

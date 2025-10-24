@@ -1,0 +1,21 @@
+name: flood
+channels:
+  - conda-forge
+dependencies:
+  - python=3.11
+  - numpy
+  - pandas
+  - matplotlib
+  - jupyterlab
+  - nbconvert
+  - geopandas
+  - rioxarray
+  - rasterio
+  - shapely
+  - pyproj
+  - fiona
+  - xarray
+  - pip
+  - pip:
+      - ipykernel
+
